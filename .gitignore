@@ -1,0 +1,35 @@
+﻿# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Frontend
+node_modules/
+dist/
+
+# Local databases and storage
+backend/storage/
+*.sqlite3
+*.db
+
+# Temporary files
+*.tmp
+*.log
+
+# AI models
+*.safetensors
+*.gguf
+*.ckpt
+*.pt
+*.pth
+
+# Generated outputs
+output/
+outputs/
