@@ -105,6 +105,10 @@ async def generate_image(body: GenerateImage):
             "provider": result["provider"], "seed": request["seed"]}
 
 
+def image_url_for(generation_id: str, output_image) -> str | None:
+    return f"/api/generations/{generation_id}/image" if output_image else None
+
+
 @app.get("/api/generations/{generation_id}/image")
 async def get_generation_image(generation_id: str):
     with connect() as db:
@@ -146,7 +150,9 @@ async def generate(body: Generate):
 def list_generations():
     with connect() as db:
         rows = db.execute("SELECT * FROM generations ORDER BY id DESC LIMIT 100").fetchall()
-    return {"generations": [dict(row) for row in rows]}
+    return {"generations": [
+        {**dict(row), "image_url": image_url_for(row["request_id"], row["output_image"])} for row in rows
+    ]}
 
 
 @app.get("/api/generations/{generation_id}")
@@ -175,7 +181,7 @@ async def get_generation(generation_id: str):
         db.execute("UPDATE generations SET status=?,error=?,output_image=COALESCE(?,output_image),updated_at=CURRENT_TIMESTAMP WHERE request_id=?",
                    (data.get("status", row["status"]), data.get("error"), json.dumps(image_info) if image_info else None, generation_id))
     return {"request_id": generation_id, "status": data.get("status", row["status"]),
-            "provider": provider_name, "image_url": f"/api/generations/{generation_id}/image" if image_info else None,
+            "provider": provider_name, "image_url": image_url_for(generation_id, image_info),
             "outputs": outputs, "error": data.get("error")}
 
 
