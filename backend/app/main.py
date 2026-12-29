@@ -62,7 +62,7 @@ class Generate(BaseModel):
     model: str = "wan2_2_ti2v_5b"
     mode: str = Field(default="text_to_video", pattern="^(text_to_video|image_to_video)$")
     duration: int = Field(default=5, ge=1, le=30)
-    resolution: str = Field(default="720p", pattern="^(480p|720p|1080p)$")
+    resolution: str = Field(default="720p", pattern="^720p$")
     aspect_ratio: str = Field(default="16:9", pattern="^(16:9|9:16|1:1|4:3|3:4|21:9)$")
     seed: int | None = None
 

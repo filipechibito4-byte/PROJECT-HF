@@ -5,9 +5,9 @@ MODEL_ID = "wan2_2_ti2v_5b"
 FPS = 24  # Igual ao fps do nó CreateVideo no workflow.
 SIZE_STEP = 32  # O nó Wan22ImageToVideoLatent só aceita múltiplos de 32.
 
-# Área em píxeis de cada resolução. Só 1280x704 (720p) é o formato nativo do modelo;
-# 480p e 1080p são uma estimativa nossa, por validar com gerações reais.
-AREAS = {"480p": 832 * 480, "720p": 1280 * 704, "1080p": 1920 * 1088}
+# Área em píxeis de cada resolução. O modelo só suporta 720p (1280x704 ou 704x1280):
+# a 480x288 os vídeos saíram distorcidos, sem qualquer erro no ComfyUI.
+AREAS = {"720p": 1280 * 704}
 
 
 def video_params(duration: int, resolution: str, aspect_ratio: str) -> dict[str, int]:
