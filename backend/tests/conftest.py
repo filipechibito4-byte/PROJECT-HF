@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -26,6 +27,17 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import db  # noqa: E402
 from app.main import app  # noqa: E402
+
+
+def pytest_collectstart(collector):
+    """Dá a cada ficheiro de testes a sua própria aplicação.
+
+    A configuração é lida no import, por isso um ficheiro que defina outro
+    ambiente receberia a aplicação já configurada pelo anterior.
+    """
+    if isinstance(collector, pytest.Module):
+        for name in [name for name in sys.modules if name == "app" or name.startswith("app.")]:
+            del sys.modules[name]
 
 
 @pytest.fixture
