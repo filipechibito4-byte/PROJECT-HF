@@ -5,6 +5,27 @@ from typing import Any
 import httpx
 
 
+def _rejection_reason(response: httpx.Response) -> str:
+    """Resume os erros de validação do /prompt (ex.: ficheiro de modelo em falta)."""
+    try:
+        data = response.json()
+        details = [
+            f"nó {node_id}: {error.get('message', '')} ({error.get('details', '')})"
+            for node_id, node in (data.get("node_errors") or {}).items()
+            for error in node.get("errors", [])
+        ]
+        return "; ".join(details) or data["error"]["message"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return response.text[:500]
+
+
+def _execution_error(status_data: dict[str, Any]) -> str | None:
+    for event, data in status_data.get("messages", []):
+        if event == "execution_error":
+            return data.get("exception_message")
+    return None
+
+
 class ComfyUIProvider:
     def __init__(self, base_url: str, workflow_dir: Path):
         self.name = "comfyui"
@@ -27,6 +48,8 @@ class ComfyUIProvider:
                 workflow[node_id]["inputs"][input_name] = request[field]
         async with httpx.AsyncClient(timeout=90) as client:
             response = await client.post(f"{self.base_url}/prompt", json={"prompt": workflow})
+            if response.status_code == 400:
+                raise RuntimeError(f"ComfyUI recusou o workflow: {_rejection_reason(response)}")
             response.raise_for_status()
             data = response.json()
         if not data.get("prompt_id"):
@@ -42,7 +65,7 @@ class ComfyUIProvider:
             if item:
                 status_data = item.get("status", {})
                 if status_data.get("status_str") == "error":
-                    return {"status": "failed", "outputs": item.get("outputs", {})}
+                    return {"status": "failed", "outputs": item.get("outputs", {}), "error": _execution_error(status_data)}
                 if status_data.get("completed"):
                     return {"status": "completed", "outputs": item.get("outputs", {})}
             queue_response = await client.get(f"{self.base_url}/queue")
