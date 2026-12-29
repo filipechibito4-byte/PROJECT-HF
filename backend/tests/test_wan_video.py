@@ -141,9 +141,6 @@ def test_video_request_fills_prompt_size_and_length(client, comfy):
 
 @pytest.mark.parametrize("resolution,ratio,size", [
     ("720p", "9:16", (704, 1280)),
-    ("480p", "16:9", (832, 480)),
-    ("480p", "1:1", (640, 640)),
-    ("1080p", "16:9", (1920, 1088)),
 ])
 def test_resolution_and_ratio_become_pixels(client, comfy, resolution, ratio, size):
     submit(client, resolution=resolution, aspect_ratio=ratio)
@@ -171,10 +168,6 @@ def test_image_to_video_is_refused_instead_of_ignoring_the_image(client, comfy):
     assert response.status_code == 422
     assert "imagem" in response.json()["detail"]
     assert comfy.prompts == []
-
-
-def test_4k_is_refused(client):
-    assert submit(client, resolution="4k").status_code == 422
 
 
 def test_finished_video_is_returned_and_stays_in_the_library(client, comfy):
@@ -228,3 +221,9 @@ def test_execution_error_reaches_the_user(client, comfy):
     }}}
     data = client.get(f"/api/generations/{generation_id}").json()
     assert (data["status"], data["error"]) == ("failed", "Allocation on device failed")
+
+
+@pytest.mark.parametrize("resolution", ["480p", "1080p", "4k"])
+def test_only_the_native_resolution_is_accepted(client, resolution):
+    """O TI2V 5B só suporta 720p; tamanhos muito abaixo dão imagens distorcidas sem erro no ComfyUI."""
+    assert submit(client, resolution=resolution).status_code == 422

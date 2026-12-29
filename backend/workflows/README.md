@@ -16,6 +16,8 @@ Convertido de `video_wan2_2_5B_ti2v.json` (formato do editor), sem o nó de imag
 | [umt5_xxl_fp8_e4m3fn_scaled.safetensors](https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors) | `text_encoders` | 6,27 GB |
 | [wan2.2_vae.safetensors](https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan2.2_vae.safetensors) | `vae` | 1,31 GB |
 
-Ainda não foi testado com uma geração real. O formato nativo do modelo é 720p (1280×704) a 24 fps; 480p e 1080p são estimativas por validar.
+Ainda não foi testado a 720p com uma geração real. O modelo só suporta 720p (1280×704 ou 704×1280) a 24 fps, por isso a API recusa outras resoluções.
+
+**Vídeo distorcido, com cores saturadas e sem erro no ComfyUI:** confirma a largura e a altura no nó `Wan22ImageToVideoLatent`. Sete gerações a 480×288 saíram assim, mesmo mudando os passos, o CFG, o sampler e o ficheiro do modelo. Para gastar menos memória ou tempo, reduz a duração (`length`), não a resolução.
 
 Não foram incluídos workflows fictícios. Só activar um modelo depois de importar, validar e testar o workflow na instalação ComfyUI escolhida.
