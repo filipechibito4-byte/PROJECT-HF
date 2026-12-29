@@ -22,7 +22,9 @@ app.add_middleware(
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 (STORAGE_DIR / "videos").mkdir(parents=True, exist_ok=True)
 (STORAGE_DIR / "images").mkdir(parents=True, exist_ok=True)
-app.mount("/storage", StaticFiles(directory=str(STORAGE_DIR)), name="storage")
+# Publicar só as pastas de media: a raiz de STORAGE_DIR contém a base de dados.
+app.mount("/storage/images", StaticFiles(directory=str(STORAGE_DIR / "images")), name="storage-images")
+app.mount("/storage/videos", StaticFiles(directory=str(STORAGE_DIR / "videos")), name="storage-videos")
 router = HybridRouter(GENERATION_MODE, GENERATION_ROUTING, LOCAL_COMFYUI_URL, REMOTE_COMFYUI_URL, COMFYUI_WORKFLOW_DIR)
 
 
