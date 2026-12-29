@@ -1,9 +1,11 @@
 import json
+import secrets
 import uuid
 from pathlib import Path
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .config import (
@@ -11,6 +13,7 @@ from .config import (
     LOCAL_COMFYUI_URL, REMOTE_COMFYUI_URL, COMFYUI_WORKFLOW_DIR,
 )
 from .db import connect, init_db
+from .providers import wan22
 from .providers.router import HybridRouter, ProviderUnavailable
 
 app = FastAPI(title="PROJECT HF API", version="0.2.0")
@@ -25,6 +28,8 @@ STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/storage", StaticFiles(directory=str(STORAGE_DIR)), name="storage")
 router = HybridRouter(GENERATION_MODE, GENERATION_ROUTING, LOCAL_COMFYUI_URL, REMOTE_COMFYUI_URL, COMFYUI_WORKFLOW_DIR)
 
+VIDEO_EXTENSIONS = (".mp4", ".webm", ".mkv", ".mov")
+
 
 @app.on_event("startup")
 def startup():
@@ -37,6 +42,8 @@ def startup():
             db.execute("ALTER TABLE generations ADD COLUMN provider_job_id TEXT")
         if "output_image" not in columns:
             db.execute("ALTER TABLE generations ADD COLUMN output_image TEXT")
+        if "output_video" not in columns:
+            db.execute("ALTER TABLE generations ADD COLUMN output_video TEXT")
 
 
 class GenerateImage(BaseModel):
@@ -80,7 +87,7 @@ async def get_providers():
 def models():
     return {"models": [
         {"id": "sd15_text_to_image", "name": "Stable Diffusion 1.5", "kind": "open_weight", "active": True, "task": "text_to_image", "note": "Workflow local ComfyUI validado."},
-        {"id": "wan2_2_ti2v_5b", "name": "Wan 2.2 TI2V 5B", "kind": "open_weight", "active": False, "note": "A activar após instalar e validar o workflow ComfyUI."},
+        {"id": "wan2_2_ti2v_5b", "name": "Wan 2.2 TI2V 5B", "kind": "open_weight", "active": False, "note": "Workflow ligado; falta validar com uma geração real."},
         {"id": "ltx_video", "name": "LTX-Video", "kind": "open_weight", "active": False, "note": "Workflow e requisitos de hardware por validar."},
     ]}
 
@@ -123,10 +130,52 @@ async def get_generation_image(generation_id: str):
     return Response(content=response.content, media_type=response.headers.get("content-type", "image/png"), headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/generations/{generation_id}/video")
+async def get_generation_video(generation_id: str, request: Request):
+    with connect() as db:
+        row = db.execute("SELECT provider,output_video,status FROM generations WHERE request_id=?", (generation_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Geração não encontrada.")
+    if not row["output_video"]:
+        raise HTTPException(409, f"Vídeo ainda não disponível (estado: {row['status']}).")
+    video = json.loads(row["output_video"])
+    params = {"filename": video["filename"], "subfolder": video.get("subfolder", ""), "type": video.get("type", "output")}
+    # O leitor do browser pede o vídeo por partes; o cabeçalho Range segue para o ComfyUI.
+    headers = {"Range": request.headers["range"]} if "range" in request.headers else {}
+    client = httpx.AsyncClient(timeout=60)
+    try:
+        upstream = await client.send(
+            client.build_request("GET", f"{router.get(row['provider']).base_url}/view", params=params, headers=headers),
+            stream=True,
+        )
+        upstream.raise_for_status()
+    except (httpx.HTTPError, ProviderUnavailable) as exc:
+        await client.aclose()
+        raise HTTPException(502, f"Não foi possível obter o vídeo do motor: {exc}")
+
+    async def content():
+        try:
+            async for chunk in upstream.aiter_raw():
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    forwarded = {k: upstream.headers[k] for k in ("content-length", "content-range", "accept-ranges") if k in upstream.headers}
+    return StreamingResponse(content(), status_code=upstream.status_code, headers=forwarded,
+                             media_type=upstream.headers.get("content-type", "video/mp4"))
+
+
 @app.post("/api/generations")
 async def generate(body: Generate):
+    if body.mode == "image_to_video":
+        raise HTTPException(422, "Vídeo a partir de imagem ainda não está disponível.")
     internal_id = str(uuid.uuid4())
     request = body.model_dump()
+    if request["seed"] is None:
+        request["seed"] = secrets.randbelow(2**32)
+    if body.model == wan22.MODEL_ID:
+        request.update(wan22.video_params(body.duration, body.resolution, body.aspect_ratio))
     try:
         result = await router.submit(request)
     except ProviderUnavailable as exc:
@@ -164,18 +213,25 @@ async def get_generation(generation_id: str):
     except Exception as exc:
         raise HTTPException(502, f"Não foi possível consultar o motor: {exc}")
     outputs = data.get("outputs", {})
-    image_info = None
+    image_info = video_info = None
     if data.get("status") == "completed":
         for node_output in outputs.values():
             images = node_output.get("images", []) if isinstance(node_output, dict) else []
             if images:
-                image_info = images[0]
+                # O nó SaveVideo também devolve o ficheiro em "images"; só a extensão os distingue.
+                if images[0]["filename"].lower().endswith(VIDEO_EXTENSIONS):
+                    video_info = images[0]
+                else:
+                    image_info = images[0]
                 break
+    local_video = f"/api/generations/{generation_id}/video" if video_info else row["local_video"]
     with connect() as db:
-        db.execute("UPDATE generations SET status=?,error=?,output_image=COALESCE(?,output_image),updated_at=CURRENT_TIMESTAMP WHERE request_id=?",
-                   (data.get("status", row["status"]), data.get("error"), json.dumps(image_info) if image_info else None, generation_id))
+        db.execute("UPDATE generations SET status=?,error=?,output_image=COALESCE(?,output_image),output_video=COALESCE(?,output_video),local_video=?,updated_at=CURRENT_TIMESTAMP WHERE request_id=?",
+                   (data.get("status", row["status"]), data.get("error"), json.dumps(image_info) if image_info else None,
+                    json.dumps(video_info) if video_info else None, local_video, generation_id))
     return {"request_id": generation_id, "status": data.get("status", row["status"]),
             "provider": provider_name, "image_url": f"/api/generations/{generation_id}/image" if image_info else None,
+            "local_video": local_video,
             "outputs": outputs, "error": data.get("error")}
 
 
